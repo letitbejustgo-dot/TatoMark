@@ -124,10 +124,12 @@ static bool RotHandleCenter(int idx,float&hx,float&hy){
         float ex=a.hasCtrl?a.cx:a.x0, ey=a.hasCtrl?a.cy:a.y0;
         float dx=a.x1-ex,dy=a.y1-ey,len=hypotf(dx,dy); if(len<1){dx=1;dy=0;len=1;}
         hx=a.x1+dx/len*14*UI; hy=a.y1+dy/len*14*UI; return true; }
+    // 文字：顶边正中上方的旋转手柄（随旋转一起转）
     float cx=(l+r)/2,cy=(t+b)/2, ca=cosf(a.rot),sa=sinf(a.rot);
-    float dx=r-cx,dy=t-cy, rx=cx+dx*ca-dy*sa, ry=cy+dx*sa+dy*ca;
-    float ox2=rx-cx,oy2=ry-cy,len=hypotf(ox2,oy2); if(len<1)len=1;
-    hx=rx+ox2/len*9*UI; hy=ry+oy2/len*9*UI; return true;
+    float tdx=0,tdy=(t-cy);                       // 局部：顶边中点相对中心
+    float rx=cx+tdx*ca-tdy*sa, ry=cy+tdx*sa+tdy*ca;  // 旋转后的顶边中点
+    float ux=sa,uy=-ca;                           // 局部“向上”方向旋转后
+    hx=rx+ux*20*UI; hy=ry+uy*20*UI; return true;
 }
 
 // 马赛克位图(整屏像素化)+ 位图画刷
@@ -434,11 +436,16 @@ static void DrawShape(ID2D1RenderTarget* rt, const Anno& a, ID2D1SolidColorBrush
             rt->DrawText(a.text.c_str(),(UINT32)a.text.size(),f,D2D1::RectF(a.x0+ox,a.y0+oy,a.x0+ox+4000,a.y0+oy+4000),br);
             if(rotd) rt->SetTransform(oldm);
         } return; }
-    if(a.type==4){                                   // 马赛克：用位图画刷填充笔迹
+    if(a.type==4){                                   // 马赛克 / 纯黑遮盖
+        float r=a.brush/2;
+        if(a.mshape==2){                             // 纯黑：方块笔刷填充纯黑色
+            br->SetColor(Col(0,0,0));
+            for(auto& s:a.stamps){ float px=s.x+ox, py=s.y+oy; rt->FillRectangle(D2D1::RectF(px-r,py-r,px+r,py+r),br); }
+            return;
+        }
         if(!mbrush) return;
         // 位图画刷按屏幕坐标采样；导出时整体平移(ox,oy)使其对齐选区
         mbrush->SetTransform(D2D1::Matrix3x2F::Translation(ox,oy));
-        float r=a.brush/2;
         for(auto& s:a.stamps){ float px=s.x+ox, py=s.y+oy;
             if(a.mshape==1) rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(px,py),r,r),mbrush);
             else rt->FillRectangle(D2D1::RectF(px-r,py-r,px+r,py+r),mbrush);
@@ -461,7 +468,7 @@ static void DrawShape(ID2D1RenderTarget* rt, const Anno& a, ID2D1SolidColorBrush
 // ---------- 工具栏布局 ----------
 static void LayoutToolbar(){
     g_btns.clear(); g_colSw.clear(); g_lvlSw.clear(); g_shpSw.clear();
-    float btn=28*UI, gap=7*UI, sep=14*UI, pad=6*UI;  // 更紧凑精致
+    float btn=28*UI, gap=7*UI, sep=14*UI, pad=3*UI;  // 更紧凑精致(方框贴合按钮高度)
     // 顺序：rect rrect ellipse | undo | close confirm
     float w=pad;
     struct Item{int kind;int id;}; std::vector<Item> items={
@@ -480,8 +487,8 @@ static void LayoutToolbar(){
     // 子栏（选中工具时）：粗细 + 颜色；马赛克则粗细 + 形状(方/圆)
     if(g_tool>=0){
         bool mo=(g_tool==4), tx5=(g_tool==5);
-        float sh=40*UI, step=28*UI, sp=12*UI, fw=tx5?128*UI:0, slW=120*UI;
-        float cw = mo ? (sp+3*step+14*UI+2*step+sp)
+        float sh=34*UI, step=28*UI, sp=12*UI, fw=tx5?128*UI:0, slW=120*UI;
+        float cw = mo ? (sp+3*step+14*UI+3*step+sp)
                  : tx5 ? (sp+slW+14*UI+6*step+fw+sp)
                        : (sp+3*step+14*UI+6*step+sp);
         float sx=min((float)max((long)tx,8L),(float)(g_vw-cw-8));
@@ -495,7 +502,7 @@ static void LayoutToolbar(){
             for(int i=0;i<3;i++){ RECT r={(LONG)x,(LONG)(cy-step/2),(LONG)(x+step),(LONG)(cy+step/2)}; g_lvlSw.push_back({r,i}); x+=step; }
         }
         x+=14*UI;
-        if(mo){ for(int i=0;i<2;i++){ RECT r={(LONG)x,(LONG)(cy-step/2),(LONG)(x+step),(LONG)(cy+step/2)}; g_shpSw.push_back({r,i}); x+=step; } }
+        if(mo){ for(int i=0;i<3;i++){ RECT r={(LONG)x,(LONG)(cy-step/2),(LONG)(x+step),(LONG)(cy+step/2)}; g_shpSw.push_back({r,i}); x+=step; } } // 方/圆/全码
         else  { for(int i=0;i<6;i++){ RECT r={(LONG)x,(LONG)(cy-step/2),(LONG)(x+step),(LONG)(cy+step/2)}; g_colSw.push_back({r,i}); x+=step; }
                 if(tx5){ x+=8*UI; g_fontBtn={(LONG)x,(LONG)(cy-14*UI),(LONG)(x+fw-8*UI),(LONG)(cy+14*UI)}; } }
     } else g_subRc={0,0,0,0};
@@ -523,7 +530,7 @@ static int FontMenuLayout(RECT& panel, std::vector<RECT>& rows){
 
 // ---------- 绘制工具栏 ----------
 static void PaintPill(const RECT& r, ID2D1SolidColorBrush* br){
-    float rad=12*UI;
+    float rad=6*UI;
     br->SetColor(Col(255,255,255));
     D2D1_ROUNDED_RECT rr=D2D1::RoundedRect(D2D1::RectF(r.left,r.top,r.right,r.bottom),rad,rad);
     g_rt->FillRoundedRectangle(rr,br);
@@ -636,9 +643,13 @@ static void Render(HWND hwnd){
                 br->SetColor(Col(19,192,96)); g_rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(a.x1,a.y1),nr,nr),br);
                 br->SetColor(Col(255,255,255)); g_rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(a.x1,a.y1),nr,nr),br,1.6f);
             }
-            // 选中文字：右上角旋转手柄（可任意旋转）
+            // 选中文字：顶边正中上方的旋转手柄（可任意旋转）
             if(g_selIdx>=0 && g_selIdx<(int)g_annos.size() && g_annos[g_selIdx].type==5 && !g_typing){
                 float hx,hy; if(RotHandleCenter(g_selIdx,hx,hy)){ float rr2=6.0f*UI;
+                    const Anno&A=g_annos[g_selIdx]; float l,t,r,b; AnnoBBox(A,l,t,r,b);
+                    float cx=(l+r)/2,cy=(t+b)/2, ca=cosf(A.rot),sa=sinf(A.rot), tdy=t-cy;
+                    float tcx=cx-tdy*sa, tcy=cy+tdy*ca;      // 旋转后的顶边中点
+                    br->SetColor(Col(154,160,166)); g_rt->DrawLine(D2D1::Point2F(tcx,tcy),D2D1::Point2F(hx,hy),br,1.4f); // 连接杆
                     br->SetColor(Col(255,255,255)); g_rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(hx,hy),rr2,rr2),br);
                     br->SetColor(Col(19,192,96)); g_rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(hx,hy),rr2,rr2),br,1.2f);
                     RECT hr2={(LONG)(hx-rr2),(LONG)(hy-rr2),(LONG)(hx+rr2),(LONG)(hy+rr2)}; DrawIconBmp("rotate",hr2,0.82f);
@@ -689,7 +700,7 @@ static void Render(HWND hwnd){
             if(g_tool==4){ int mx=g_cursor.x,my=g_cursor.y;
                 if(mx>=g_sel.left&&mx<=g_sel.right&&my>=g_sel.top&&my<=g_sel.bottom && !PtIn(g_barRc,mx,my) && !(g_subRc.right>g_subRc.left&&PtIn(g_subRc,mx,my))){
                     float rr=MBRUSH[g_level]/2;
-                    br->SetColor(D2D1::ColorF(0.60f,0.63f,0.66f,0.40f));
+                    br->SetColor(g_mshape==2?D2D1::ColorF(0,0,0,0.45f):D2D1::ColorF(0.60f,0.63f,0.66f,0.40f));
                     if(g_mshape==1) g_rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F((float)mx,(float)my),rr,rr),br); else g_rt->FillRectangle(D2D1::RectF(mx-rr,my-rr,mx+rr,my+rr),br);
                     br->SetColor(Col(105,110,116));
                     if(g_mshape==1) g_rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F((float)mx,(float)my),rr,rr),br,1.0f); else g_rt->DrawRectangle(D2D1::RectF(mx-rr,my-rr,mx+rr,my+rr),br,1.0f);
@@ -710,7 +721,11 @@ static void Render(HWND hwnd){
                     br->SetColor(Col(190,194,199)); g_rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(kx,cyc),kr,kr),br,1.0f);
                 }
                 for(auto&sw:g_colSw){ D2D1_RECT_F r=D2D1::RectF(sw.rc.left+6,sw.rc.top+6,sw.rc.right-6,sw.rc.bottom-6); br->SetColor(PALETTE[sw.idx]); g_rt->FillRoundedRectangle(D2D1::RoundedRect(r,4,4),br); if(sw.idx==g_colorIdx){ br->SetColor(Col(19,192,96)); g_rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(sw.rc.left+3,sw.rc.top+3,sw.rc.right-3,sw.rc.bottom-3),6,6),br,2.0f); } }
-                for(auto&sw:g_shpSw){ float cx=(sw.rc.left+sw.rc.right)/2.0f, cy=(sw.rc.top+sw.rc.bottom)/2.0f, s=10*UI; br->SetColor(sw.idx==g_mshape?Col(19,192,96):Col(120,126,132)); if(sw.idx==0) g_rt->DrawRectangle(D2D1::RectF(cx-s,cy-s,cx+s,cy+s),br,2.0f); else g_rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx,cy),s,s),br,2.0f); }
+                for(auto&sw:g_shpSw){ float cx=(sw.rc.left+sw.rc.right)/2.0f, cy=(sw.rc.top+sw.rc.bottom)/2.0f, s=10*UI; bool on=(sw.idx==g_mshape);
+                    if(sw.idx==0){ br->SetColor(on?Col(19,192,96):Col(120,126,132)); g_rt->DrawRectangle(D2D1::RectF(cx-s,cy-s,cx+s,cy+s),br,2.0f); }
+                    else if(sw.idx==1){ br->SetColor(on?Col(19,192,96):Col(120,126,132)); g_rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx,cy),s,s),br,2.0f); }
+                    else { D2D1_RECT_F fr=D2D1::RectF(cx-s,cy-s,cx+s,cy+s); br->SetColor(Col(30,30,30)); g_rt->FillRectangle(fr,br); /* 纯黑:实心黑块 */ if(on){ br->SetColor(Col(19,192,96)); g_rt->DrawRectangle(D2D1::RectF(cx-s-2,cy-s-2,cx+s+2,cy+s+2),br,2.0f); } }
+                }
                 if(g_fontBtn.right>g_fontBtn.left){ br->SetColor(Col(70,75,80));
                     std::wstring fn=(g_fontIdx<(int)g_fontNames.size()?g_fontNames[g_fontIdx]:std::wstring(L"(无字体)"))+L"  ▾";
                     IDWriteTextFormat* mf=g_tfMenu?g_tfMenu:g_tfSmall;
@@ -1190,10 +1205,16 @@ LRESULT CALLBACK WndProc(HWND hwnd,UINT msg,WPARAM wParam,LPARAM lParam){
             LPCSTR c=IDC_ARROW;
             if(g_mode==EDIT){
                 if(PtIn(g_barRc,p.x,p.y)||(g_subRc.right>g_subRc.left&&PtIn(g_subRc,p.x,p.y))) c=IDC_ARROW;
-                else if(g_selRz>=0||g_selMv) c=IDC_ARROW;              // 调整/移动选区 → 常规指针
-                else if(g_tool==-1) c=IDC_ARROW;                       // 未选工具(调整阶段) → 常规指针
-                else if(g_moving||(!g_typing&&AnnoAt(p.x,p.y)>=0)) c=IDC_SIZEALL;
-                else if(g_tool>=0) c=IDC_ARROW;   // 选了工具 → 箭头
+                else {
+                    int cand=(g_selIdx>=0)?g_selIdx:g_hoverIdx;
+                    int cc=(cand>=0&&!g_typing)?CornerAt(cand,p.x,p.y):-1;
+                    if(g_dragMode==3) cc=g_rzCorner;                   // 拖动缩放中保持双箭头
+                    if(cc>=0) c=(cc==0||cc==2)?IDC_SIZENWSE:IDC_SIZENESW; // 角点 → 对角双箭头(可缩放)
+                    else if(g_selRz>=0||g_selMv) c=IDC_ARROW;          // 调整/移动选区 → 常规指针
+                    else if(g_tool==-1) c=IDC_ARROW;                   // 未选工具(调整阶段) → 常规指针
+                    else if(g_moving||(!g_typing&&AnnoAt(p.x,p.y)>=0)) c=IDC_SIZEALL;
+                    else if(g_tool>=0) c=IDC_ARROW;   // 选了工具 → 箭头
+                }
             }
             SetCursor(LoadCursor(nullptr,c));
             return TRUE;
@@ -1238,7 +1259,7 @@ int WINAPI WinMain(HINSTANCE hInst,HINSTANCE,LPSTR,int){
     SetTimer(hwnd,1,300,nullptr);   // 文字输入光标闪烁
     MSG msg; while(GetMessage(&msg,nullptr,0,0)){ TranslateMessage(&msg); DispatchMessage(&msg); }
     DestroyWindow(hwnd);
-    if(g_pasteAfter) SendPasteLater();     // 覆盖窗关闭后在焦点处自动粘贴
+    // 完成截图仅复制到剪贴板，不再自动粘贴到光标处（按需手动 Ctrl+V）
     DiscardDeviceResources(); SafeRelease(&g_tf); SafeRelease(&g_tfSmall); SafeRelease(&g_tfHint); SafeRelease(&g_tfIcon);
     SafeRelease(&g_wic); SafeRelease(&g_dwrite); SafeRelease(&g_factory); CoUninitialize();
     return 0;
